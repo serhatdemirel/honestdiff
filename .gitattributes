@@ -1,0 +1,4 @@
+# Keep LF everywhere, so files read the same on every OS (the skill file is copied byte for byte).
+* text=auto eol=lf
+*.png binary
+*.jpg binary
