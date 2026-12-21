@@ -89,6 +89,7 @@ honestdiff check --format json              # machine-readable
 honestdiff check --format agent             # short list for a coding agent
 honestdiff check --fail-on warning          # fail on warnings too
 honestdiff rules                            # list every rule
+honestdiff init                             # install the Claude Code skill in this repo
 ```
 
 The base defaults to the `base` in your config, then `origin/HEAD`, `main`, `master`. honestdiff compares against the merge base, so commits that landed on `main` after you branched are not counted.
@@ -204,7 +205,27 @@ Exit code `1` fails the job.
 
 ## Use it with coding agents
 
-Tell your agent to run honestdiff before it says it is done. Add this to `CLAUDE.md`, `AGENTS.md`, `.cursorrules` or your agent's instructions:
+### Claude Code
+
+Install the skill in your repository, so Claude runs honestdiff before it says a task is done:
+
+```sh
+npx honestdiff init                # writes .claude/skills/honestdiff/SKILL.md
+npx honestdiff init --agents-md    # also adds the instructions to AGENTS.md (Codex, Cursor, others)
+```
+
+Commit the files so everyone on the team gets them. Or install it once for all your projects as a Claude Code plugin:
+
+```text
+/plugin marketplace add serhatdemirel/honestdiff
+/plugin install honestdiff@honestdiff
+```
+
+The skill tells Claude when to run the check, how to pass `--scope` when the task named the files to change, and what to do with each finding: undo it, or keep it and say why. It also tells Claude not to dodge a rule by renaming a test, adding a placeholder comment or turning the rule off.
+
+### Other agents
+
+Add this to `AGENTS.md`, `.cursorrules` or your agent's instructions (`npx honestdiff init --agents-md` writes it for you):
 
 ```md
 Before you report a task as done or open a pull request, run:
@@ -299,7 +320,6 @@ No. It runs locally and makes no network requests.
 
 ## Roadmap
 
-- Claude Code skill and plugin
 - Optional LLM check: does the diff match the task and the pull request description?
 - Snapshot updates, coverage threshold changes, lowered timeouts and retries
 

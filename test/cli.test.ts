@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, unlinkSync, writeFileSync, mkdirSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync, mkdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,6 +81,28 @@ describe("honestdiff check", () => {
     expect(out.findings.map((f: { rule: string }) => f.rule)).not.toContain("test-deleted");
     expect(out.errors).toBe(1);
     unlinkSync(join(repo, "honestdiff.config.json"));
+  });
+
+  it("init installs the skill and an AGENTS.md section, idempotently", () => {
+    write("AGENTS.md", "# Agents\n\nUse pnpm.\n");
+    const first = cli("init", "--agents-md");
+    expect(first.status).toBe(0);
+    expect(first.stdout).toContain("wrote .claude/skills/honestdiff/SKILL.md");
+    expect(first.stdout).toContain("updated AGENTS.md");
+    const skill = readFileSync(join(repo, ".claude/skills/honestdiff/SKILL.md"), "utf8");
+    expect(skill).toMatch(/^---\nname: honestdiff\ndescription: /);
+    const agents = readFileSync(join(repo, "AGENTS.md"), "utf8");
+    expect(agents.startsWith("# Agents\n\nUse pnpm.\n\n<!-- honestdiff:start -->")).toBe(true);
+
+    const again = cli("init", "--agents-md");
+    expect(again.stdout).toContain("is up to date");
+    expect(readFileSync(join(repo, "AGENTS.md"), "utf8")).toBe(agents);
+
+    write(".claude/skills/honestdiff/SKILL.md", "edited");
+    expect(cli("init").status).toBe(2);
+    expect(cli("init", "--force").status).toBe(0);
+    rmSync(join(repo, ".claude"), { recursive: true });
+    unlinkSync(join(repo, "AGENTS.md"));
   });
 
   it("exits 2 on setup errors", () => {
