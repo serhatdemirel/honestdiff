@@ -1,0 +1,13 @@
+{
+  "name": "honestdiff",
+  "owner": {
+    "name": "Serhat Demirel"
+  },
+  "plugins": [
+    {
+      "name": "honestdiff",
+      "source": "./",
+      "description": "Makes Claude check its own diff for deleted or skipped tests, removed assertions, swallowed errors and disabled checks before it says a task is done."
+    }
+  ]
+}

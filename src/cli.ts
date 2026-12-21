@@ -4,6 +4,7 @@ import { parseArgs } from "node:util";
 import { loadConfig } from "./config.js";
 import { runRules } from "./engine.js";
 import { collectChanges, repoRoot, resolveBase, SetupError } from "./git.js";
+import { init } from "./init.js";
 import { type Format, render } from "./report.js";
 import { RULES } from "./rules.js";
 
@@ -16,6 +17,9 @@ Catch what AI coding agents hide in a diff.
 Usage:
   honestdiff check [options]   Check the current branch against its base
   honestdiff rules             List the rules
+  honestdiff init [--agents-md] [--force]
+                               Install the Claude Code skill in .claude/skills/honestdiff;
+                               --agents-md also adds instructions to AGENTS.md
 
 Options for check:
   --base <ref>        Base to compare with (default: config, origin/HEAD, main, master)
@@ -41,6 +45,8 @@ function main(argv: string[]): number {
       format: { type: "string", default: "text" },
       "fail-on": { type: "string" },
       cwd: { type: "string" },
+      force: { type: "boolean" },
+      "agents-md": { type: "boolean" },
       help: { type: "boolean", short: "h" },
       version: { type: "boolean", short: "v" },
     },
@@ -58,6 +64,12 @@ function main(argv: string[]): number {
 
   if (cmd === "rules") {
     for (const r of RULES) console.log(`${r.id.padEnd(22)} ${r.severity.padEnd(8)} ${r.description}`);
+    return 0;
+  }
+  if (cmd === "init") {
+    const root = repoRoot(values.cwd ?? process.cwd());
+    for (const line of init({ root, force: !!values.force, agentsMd: !!values["agents-md"] })) console.log(line);
+    console.log("Claude Code now runs honestdiff before it reports a task as done.");
     return 0;
   }
   if (cmd !== "check") throw new SetupError(`unknown command "${cmd}" (try --help)`);
