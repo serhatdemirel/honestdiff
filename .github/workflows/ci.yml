@@ -32,6 +32,9 @@ jobs:
     name: honestdiff on this pull request
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
     steps:
       - uses: actions/checkout@v4
         with:
@@ -41,5 +44,7 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci && npm run build
-      - name: Check the diff with the version in this branch
-        run: node dist/cli.js check --base origin/${{ github.base_ref }} --head HEAD --format md >> "$GITHUB_STEP_SUMMARY"
+      # The action and the CLI from this branch, so a pull request tests its own changes.
+      - uses: ./
+        with:
+          version: local
