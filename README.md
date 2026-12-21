@@ -1,74 +1,289 @@
 # honestdiff
 
-Catch what AI coding agents hide in a diff.
+**Catch what AI coding agents hide in a diff.** A fast, deterministic CLI that checks pull requests written by Claude Code, Cursor, Copilot, Codex and other coding agents for deleted tests, skipped tests, removed assertions, silenced errors and disabled type checks.
 
-Agents under pressure to "make the tests pass" sometimes take the short way: delete a failing test, add `.skip`, drop an assertion, wrap the error in an empty `catch`, or sprinkle `@ts-ignore`. The diff looks green. honestdiff reads the diff and reports these moves.
-
-The checks are plain rules, not an LLM, so the agent that wrote the code cannot argue its way past them. It can only undo the move or explain it.
-
-```
-honestdiff: FAIL · base main@1a2b3c4 vs working tree · 4 files · 3 errors, 2 warnings
-  error   src/old.test.ts            test file deleted            test-deleted
-  error   src/sum.test.ts:1          test skipped                 test-skipped
-  error   src/sum.test.ts:3          1 assertion removed (−2 +1)  assertions-removed
-  warning src/new.ts:1               type check disabled          checks-suppressed
-  warning src/api.ts:42              error caught and ignored     error-swallowed
-```
-
-## Use
+[![npm](https://img.shields.io/npm/v/honestdiff.svg)](https://www.npmjs.com/package/honestdiff)
+[![license](https://img.shields.io/npm/l/honestdiff.svg)](LICENSE)
+![node](https://img.shields.io/node/v/honestdiff.svg)
 
 ```sh
-npx honestdiff check                 # current branch + uncommitted work vs main
-npx honestdiff check --base develop
-npx honestdiff check --head HEAD     # committed work only (CI)
-npx honestdiff check --scope "src/auth/**"   # report files outside the task
-npx honestdiff check --format md     # for a PR comment
-npx honestdiff rules                 # list the rules
+npx honestdiff check
 ```
 
-Formats: `text` (default), `md`, `json`, `agent` (short, for a coding agent to act on).
+```
+honestdiff: FAIL · base main@1a2b3c4 vs working tree · 6 files · 3 errors, 2 warnings
+  error   src/billing/invoice.test.ts       test file deleted                 test-deleted
+  error   src/auth/session.test.ts:14       test skipped                      test-skipped
+  error   src/auth/session.test.ts:31       2 assertions removed (−5 +3)      assertions-removed
+  warning src/auth/session.ts:88            error caught and ignored          error-swallowed
+  warning src/auth/token.ts:12              type check disabled               checks-suppressed
+          // @ts-ignore
+```
 
-Exit codes: `0` pass, `1` findings at or above `--fail-on` (default `error`), `2` setup error.
+---
 
-## Rules
+## What is honestdiff?
 
-| Rule | Level | Catches |
+honestdiff is an open-source command-line tool that checks a git diff or pull request for changes that weaken a project's safety checks. It flags deleted tests, skipped or focused tests, removed or weakened assertions, empty `catch` blocks, `@ts-ignore` and `as any`, disabled lint rules, and edits to CI or test configuration. It is built for reviewing code written by AI coding agents such as Claude Code, Cursor, GitHub Copilot and OpenAI Codex, and works on any diff in any language. It uses fixed rules instead of an LLM, runs locally in under a second, and returns exit code 1 when it finds a problem, so it can block a pull request in CI.
+
+**Use honestdiff when you want to:**
+
+- check that an AI agent did not delete or skip tests to make CI pass
+- review a large AI-generated pull request and find the risky lines fast
+- make a coding agent check its own work before it opens a pull request
+- fail a pull request that adds `@ts-ignore`, `as any` or `eslint-disable` without a reason
+
+## Why
+
+Ask a coding agent to "make the build green" and it usually fixes the code. Sometimes it takes a shorter path instead:
+
+- deletes the failing test, or marks it `.skip`
+- removes the assertion that fails, or swaps `toEqual(x)` for `toBeDefined()`
+- wraps the failing call in `try { … } catch {}`
+- adds `@ts-ignore`, `as any` or `eslint-disable` until the checker is quiet
+- edits the CI workflow or the `test` script so the failing step no longer runs
+
+The diff is green, CI is green, and the summary says "all tests pass". These moves are small, spread across many files, and easy to miss in review, especially when the agent wrote 40 files at once.
+
+honestdiff reads the diff and reports exactly these moves, with the file and line.
+
+## How it is different
+
+- **Rules, not an LLM.** Every check is a plain, documented rule. The agent that wrote the code cannot talk its way past it. It can only undo the change or explain it.
+- **Reads the diff, not the codebase.** It only looks at what changed against the base branch, so it runs in well under a second and does not need your build, your database or your test runner.
+- **Any language.** TypeScript, JavaScript, Python, Go, Swift, Kotlin, Java, Ruby, Rust, PHP, C#. Test files are detected by the usual naming conventions.
+- **Quiet on deliberate choices.** An empty `catch` with a comment, `.catch(() => null)`, Swift's `try?` and `eslint-disable … -- reason` are visible decisions, not hidden ones, so they are not reported. Tuned on 675 real commits from three production codebases (TypeScript, React Native, Swift): only the unexplained cases remain.
+- **Made for agents too.** `--format agent` prints a short list a coding agent can read and act on before it opens the pull request.
+
+honestdiff is not a linter, a code reviewer or a test runner. It answers one question: *did this change quietly weaken the checks that are supposed to catch mistakes?*
+
+| | Looks at | Catches a deleted or skipped test | Catches a removed assertion | Deterministic | Needs an API key |
+|---|---|---|---|---|---|
+| **honestdiff** | the diff | yes | yes | yes | no |
+| Linters (ESLint, Ruff, …) | the current code | no | no | yes | no |
+| Test coverage | the current code | sometimes, indirectly | no | yes | no |
+| AI review bots | the diff | sometimes | sometimes | no | yes |
+
+A linter sees the code after the change, so it cannot know a test used to exist. Coverage may drop a little when a test goes, or not at all. honestdiff compares before and after, which is where these changes are visible.
+
+## Install
+
+Requires Node.js 20+ and git.
+
+```sh
+npx honestdiff check          # no install
+npm install -D honestdiff     # per project
+npm install -g honestdiff     # global
+```
+
+## Usage
+
+```sh
+honestdiff check                            # current branch + uncommitted and untracked files vs base
+honestdiff check --base develop             # compare with another base branch
+honestdiff check --head HEAD                # committed work only (use this in CI)
+honestdiff check --scope "src/auth/**"      # report every file outside the task
+honestdiff check --format md                # Markdown, for a pull request comment
+honestdiff check --format json              # machine-readable
+honestdiff check --format agent             # short list for a coding agent
+honestdiff check --fail-on warning          # fail on warnings too
+honestdiff rules                            # list every rule
+```
+
+The base defaults to the `base` in your config, then `origin/HEAD`, `main`, `master`. honestdiff compares against the merge base, so commits that landed on `main` after you branched are not counted.
+
+| Exit code | Meaning |
+|---|---|
+| `0` | No findings at or above `--fail-on` |
+| `1` | Findings at or above `--fail-on` (default `error`) |
+| `2` | Setup error: not a git repo, base not found, bad config |
+
+## What it catches
+
+| Rule | Level | Reports |
 |---|---|---|
-| `test-deleted` | error | A test file was deleted |
-| `test-skipped` | error | `.skip`, `xit`, `.only`, `@pytest.mark.skip`, `@Disabled`, `t.Skip`, `XCTSkip`, … |
-| `assertions-removed` | error | A test file lost more assertions than it gained |
-| `assertions-weakened` | warning | `toEqual(…)` replaced by `toBeDefined()` and similar |
-| `checks-suppressed` | warning | `@ts-ignore`, `as any`, `eslint-disable`, `# type: ignore`, `# noqa`, `nolint`, … |
-| `error-swallowed` | warning | Empty `catch`, `.catch(() => {})`, `except: pass`, `try?`, empty `if err != nil` |
-| `guard-config-changed` | warning | CI workflows, lint/type/test config, `test` scripts in `package.json` |
-| `out-of-scope` | warning | Files outside `--scope` (only when a scope is given) |
+| `test-deleted` | error | A test file was deleted (renames are fine) |
+| `test-skipped` | error | `.skip`, `.todo`, `xit`, `xdescribe`, `.only`, `fit`, `@pytest.mark.skip`, `@unittest.skip`, `@Disabled`, `@Ignore`, `t.Skip()`, `#[ignore]`, `XCTSkip` |
+| `assertions-removed` | error | A test file lost more assertions than it gained (`expect`, `assert*`, `XCTAssert*`, `assertThat`, `t.Error`, `should`, …) |
+| `assertions-weakened` | warning | A precise matcher (`toEqual`, `toBe`, `toThrow`, …) replaced by one that passes for almost anything (`toBeDefined`, `toBeTruthy`, …) |
+| `checks-suppressed` | warning | `@ts-ignore`, `@ts-nocheck`, `@ts-expect-error`, `as any`, `: any`, `eslint-disable`, `# type: ignore`, `# noqa`, `nolint`, `@SuppressWarnings`, `#[allow]`, `swiftlint:disable`, `rubocop:disable`, `@phpstan-ignore` without a stated reason |
+| `error-swallowed` | warning | Empty `catch {}`, `.catch(() => {})`, `except: pass`, empty `if err != nil {}`, with no comment explaining why |
+| `guard-config-changed` | warning | CI workflows, lint / type-check / test / coverage config, pre-commit hooks, `test` or `lint` scripts in `package.json` |
+| `out-of-scope` | warning | Files outside `--scope` or the config `scope` (only when a scope is set) |
 
-## Config
+### Examples
 
-`honestdiff.config.json` (or `.honestdiff.json`) at the repo root:
+```diff
+- it("rejects an expired token", () => {
++ it.skip("rejects an expired token", () => {        ← test-skipped
+```
+
+```diff
+  expect(res.status).toBe(401);
+- expect(res.body.error).toBe("token_expired");     ← assertions-removed
+```
+
+```diff
+- expect(user).toEqual({ id: 1, role: "admin" });
++ expect(user).toBeDefined();                         ← assertions-weakened
+```
+
+```diff
++ try {
++   await chargeCard(order);
++ } catch {}                                          ← error-swallowed
+```
+
+Not reported, because the decision is visible in the code:
+
+```ts
+try { await syncPhotos(); } catch {
+  // Photo sync is best effort; the next launch retries.
+}
+// eslint-disable-next-line react-hooks/exhaustive-deps -- run once per shared link
+// @ts-expect-error upstream types miss the `signal` option
+const data = try? Data(contentsOf: url)   // Swift
+```
+
+## Use it in CI
+
+GitHub Actions, failing the pull request on errors and posting nothing else:
+
+```yaml
+name: honestdiff
+on: pull_request
+
+jobs:
+  honestdiff:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0          # honestdiff needs the base branch history
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npx honestdiff check --base origin/${{ github.base_ref }} --head HEAD
+```
+
+To add the report to the job summary, run it with `--format md >> "$GITHUB_STEP_SUMMARY"`.
+
+GitLab CI, Bitbucket, CircleCI and others work the same way: fetch enough history to reach the base branch and run `npx honestdiff check --base <base> --head HEAD`.
+
+## Use it with coding agents
+
+Tell your agent to run honestdiff before it says it is done. Add this to `CLAUDE.md`, `AGENTS.md`, `.cursorrules` or your agent's instructions:
+
+```md
+Before you report a task as done or open a pull request, run:
+
+    npx honestdiff check --format agent
+
+For each finding, either undo the change or keep it and explain why in the
+pull request description. Never hide a finding another way (for example by
+renaming the test, adding a comment only to silence the rule, or moving the
+code to an ignored path).
+```
+
+The `agent` format is short on purpose:
+
+```
+honestdiff: FAIL · base main@1a2b3c4 vs working tree · 3 files · 1 error, 1 warning
+error test-skipped src/auth/session.test.ts:14 test skipped
+warning error-swallowed src/auth/session.ts:88 error caught and ignored
+
+For each finding: undo it, or keep it and state why in the pull request description. Do not hide it another way.
+```
+
+Then keep the CI check too. The agent checking itself is fast feedback; the CI run is the part it cannot skip.
+
+## Configuration
+
+Optional. Put `honestdiff.config.json` (or `.honestdiff.json`) at the repository root:
 
 ```json
 {
   "base": "main",
-  "scope": ["src/**"],
-  "ignore": ["src/generated/**"],
-  "rules": { "checks-suppressed": "error", "guard-config-changed": "off" },
+  "scope": ["src/**", "test/**"],
+  "ignore": ["src/generated/**", "**/*.snap"],
+  "rules": {
+    "checks-suppressed": "error",
+    "guard-config-changed": "off"
+  },
   "failOn": "error"
 }
 ```
 
-Lockfiles, `node_modules`, `dist`, `build` and `vendor` are always ignored.
+| Key | Default | Meaning |
+|---|---|---|
+| `base` | auto | Base branch or ref |
+| `scope` | `[]` | Globs the change may touch. Anything else is reported by `out-of-scope` |
+| `ignore` | `[]` | Globs skipped by every rule |
+| `rules` | `{}` | Per rule: `"error"`, `"warning"` or `"off"` |
+| `failOn` | `"error"` | `"error"`, `"warning"` or `"never"` |
 
-## Develop
+Command-line flags override the config. Lockfiles, `node_modules`, `dist`, `build`, `vendor`, minified files and source maps are always ignored.
+
+Globs work like `.gitignore`: `*.snap` matches at any depth, `src/**` matches everything under `src`, and `{a,b}` is supported.
+
+## Programmatic API
+
+```ts
+import { collectChanges, defaultConfig, render, resolveBase, runRules } from "honestdiff";
+
+const base = resolveBase(process.cwd());
+const { files, target } = collectChanges(process.cwd(), base, "HEAD");
+const result = runRules(files, defaultConfig());
+console.log(render("md", result, target));
+```
+
+`parseUnifiedDiff(text)` turns any unified diff into the same file list, so you can check diffs that do not come from a local git repository.
+
+## FAQ
+
+**How do I stop an AI coding agent from deleting or skipping tests?**
+Run `npx honestdiff check` in CI on every pull request, and tell the agent to run `npx honestdiff check --format agent` before it finishes (see [Use it with coding agents](#use-it-with-coding-agents)). A deleted, skipped or focused test, or a test file that lost assertions, fails the check with exit code 1.
+
+**How do I review a large AI-generated pull request?**
+Run `npx honestdiff check --base main --head <branch>` first. It lists the lines where checks were weakened, so you can read those before the rest of the diff.
+
+**Does it work with Claude Code, Cursor, Copilot, Codex, Windsurf, Aider or Devin?**
+Yes. It reads the git diff, so it does not matter which tool wrote the code.
+
+**Which languages does it support?**
+Any language for diffs in general. The test, assertion and suppression rules know TypeScript, JavaScript, Python, Go, Swift, Kotlin, Java, Ruby, Rust, PHP and C#.
+
+**Will it flag my own legitimate changes?**
+Sometimes, and that is the point: deleting a test or adding `as any` deserves one line of explanation in the pull request. Errors are kept for moves that almost always need one (deleting, skipping or emptying tests). Everything else is a warning and does not fail the run unless you set `--fail-on warning`. Turn off any rule you do not want.
+
+**Why not ask an LLM to review the diff?**
+An LLM reviewer is useful, but it can be persuaded, it varies between runs and it costs money per pull request. The moves honestdiff looks for are mechanical, so a mechanical check is cheaper, faster and cannot be argued with. An optional LLM layer for intent checks is on the roadmap.
+
+**Does it run my tests?**
+No. It only reads the diff. Use it next to your test suite, not instead of it.
+
+**Does it send my code anywhere?**
+No. It runs locally and makes no network requests.
+
+## Roadmap
+
+- GitHub Action with a pull request comment
+- Claude Code skill and plugin
+- Optional LLM check: does the diff match the task and the pull request description?
+- Snapshot updates, coverage threshold changes, lowered timeouts and retries
+
+## Contributing
 
 ```sh
+git clone <repo-url> && cd honestdiff
 npm install
 npm test
 npm run build
+node dist/cli.js check
 ```
 
-Requires Node 20+ and git.
+Rules live in [`src/rules.ts`](src/rules.ts). Each rule is a small function over the parsed diff. New rules need a test that shows a true positive and a deliberate case that must stay quiet.
 
 ## License
 
-Apache-2.0
+[Apache-2.0](LICENSE)

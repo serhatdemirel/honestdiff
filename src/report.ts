@@ -10,7 +10,8 @@ const where = (f: Finding) => (f.line ? `${f.file}:${f.line}` : f.file);
 function headline(r: Result, t: DiffTarget): string {
   const status = r.failed ? "FAIL" : r.findings.length ? "PASS with warnings" : "PASS";
   const head = t.head ? `${t.head}@${t.headSha}` : "working tree";
-  return `honestdiff: ${status} · base ${t.base}@${t.baseSha} vs ${head} · ${r.filesChecked} files · ${r.errors} errors, ${r.warnings} warnings`;
+  const n = (k: number, word: string) => `${k} ${word}${k === 1 ? "" : "s"}`;
+  return `honestdiff: ${status} · base ${t.base}@${t.baseSha} vs ${head} · ${n(r.filesChecked, "file")} · ${n(r.errors, "error")}, ${n(r.warnings, "warning")}`;
 }
 
 function text(r: Result, t: DiffTarget, color: boolean): string {

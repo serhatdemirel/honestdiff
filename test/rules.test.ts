@@ -145,6 +145,31 @@ describe("code rules", () => {
     ]);
   });
 
+  it("does not flag a deliberate, visible decision", () => {
+    const f = modified("src/a.ts", [], [
+      "try { sync(); } catch {",
+      "  // Photo sync must never surface an error.",
+      "}",
+      "load().catch(() => null);",
+      "function parse(s: string) { try { return JSON.parse(s); } catch { return null; } }",
+    ]);
+    const swift = modified("Sources/A.swift", [], ["let data = try? Data(contentsOf: url)"]);
+    expect(rules([f, swift])).toEqual([]);
+  });
+
+  it("accepts suppressions that state a reason, and ignores `any` in strings", () => {
+    const f = modified("src/a.ts", [], [
+      "// eslint-disable-next-line react-hooks/exhaustive-deps -- run once per shared link",
+      "// @ts-expect-error upstream types miss the `signal` option",
+      "if (scope === 'all|any-price') go();",
+      "const label = \"any\";",
+    ]);
+    expect(rules([f])).toEqual([]);
+    expect(rules([modified("src/a.ts", [], ["// eslint-disable-next-line react-hooks/exhaustive-deps"])])).toEqual([
+      "checks-suppressed",
+    ]);
+  });
+
   it("does not flag a catch that handles the error", () => {
     const f = modified("src/a.ts", [], ["try { save(); } catch (e) {", "  log.error(e);", "  throw e;", "}"]);
     expect(rules([f])).toEqual([]);

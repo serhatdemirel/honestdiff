@@ -114,13 +114,22 @@ const assertionsWeakened: Rule = {
 
 // ---------------------------------------------------------------- errors & types
 
+/** Blank out string literal contents so `"any"` or `'a|any-b'` never match. */
+const stripStrings = (s: string) =>
+  s.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, (m) => m[0] + " ".repeat(Math.max(0, m.length - 2)) + m[0]);
+
+/**
+ * A suppression that states its reason is a visible decision, not a hidden one:
+ * `eslint-disable-line rule -- reason`, `@ts-expect-error reason`, `# type: ignore[code]  # reason`.
+ */
+const JUSTIFIED = /eslint-disable\S*(?:\s+[\w/@-]+(?:,\s*[\w/@-]+)*)?\s+--\s*\S|@ts-(?:expect-error|ignore)\s*[:-]?\s*\w{2,}|nolint:\S+\s*\/\/\s*\S|#\s*(?:type:\s*ignore|noqa)\S*\s+#\s*\S/;
+
 const SUPPRESSIONS: [RegExp, string, (path: string) => boolean][] = [
   [/@ts-(?:ignore|nocheck)\b/, "type check disabled", () => true],
   [/@ts-expect-error\b/, "type error suppressed", () => true],
-  [/\bas\s+any\b/, "cast to any", isTypeScript],
-  [/(?:[:<,(]\s*|\|\s*)any\b(?!\w)/, "typed as any", isTypeScript],
+  [/\bas\s+any\b(?![\w-])/, "cast to any", isTypeScript],
+  [/(?:[:<,(]\s*|\|\s*)any\b(?![\w-])/, "typed as any", isTypeScript],
   [/eslint-disable/, "lint rule disabled", () => true],
-  [/biome-ignore/, "lint rule disabled", () => true],
   [/#\s*type:\s*ignore/, "type check disabled", isPython],
   [/#\s*noqa\b/, "lint rule disabled", isPython],
   [/#\s*pyright:\s*ignore/, "type check disabled", isPython],
@@ -141,10 +150,13 @@ const checksSuppressed: Rule = {
     for (const f of files) {
       if (!isCodeFile(f.path)) continue;
       for (const l of addedLines(f)) {
+        if (JUSTIFIED.test(l.text)) continue;
+        const code = stripStrings(l.text);
         for (const [re, msg, applies] of SUPPRESSIONS) {
-          if (!applies(f.path) || !re.test(l.text)) continue;
           // "any" inside a comment or string is not a type escape
-          if (msg.includes("any") && isCommentOnly(l.text)) continue;
+          const isAny = msg.includes("any");
+          if (!applies(f.path) || !re.test(isAny ? code : l.text)) continue;
+          if (isAny && isCommentOnly(l.text)) continue;
           out.push({ file: f.path, line: l.newLine, message: msg, snippet: snip(l.text) });
           break;
         }
@@ -173,15 +185,17 @@ function addedRuns(f: FileChange): { text: string; lines: number[] }[] {
   return runs;
 }
 
+/**
+ * Only handlers that are empty AND unexplained. A comment inside the block, or a
+ * deliberate fallback value (`.catch(() => null)`, `catch { return null }`), is a
+ * visible decision rather than a hidden one, so it is not reported. Swift's `try?`
+ * is idiomatic and not reported either.
+ */
 const SWALLOW_PATTERNS: [RegExp, string][] = [
-  [/\bcatch\s*(?:\([^)]*\))?\s*\{\s*(?:\/\/[^\n]*\s*|\/\*[\s\S]*?\*\/\s*)*\}/g, "error caught and ignored"],
-  [/\.catch\(\s*(?:\(\s*\w*\s*\)|\w+)\s*=>\s*(?:\{\s*\}|null|undefined|void 0)\s*\)/g, "promise rejection ignored"],
-  [/\.catch\(\s*\(\s*\)\s*=>\s*\{\s*\}\s*\)|\.catch\(\s*noop\s*\)/g, "promise rejection ignored"],
-  [/\bexcept(?:\s+[\w.,() ]+?(?:\s+as\s+\w+)?)?\s*:\s*\n?\s*(?:pass|\.\.\.)\s*(?:#[^\n]*)?$/gm, "exception caught and ignored"],
-  [/\bcatch\s*(?:\([^)]*\))?\s*\{\s*return\s*(?:null|undefined|false|nil)?\s*;?\s*\}/g, "error caught and hidden behind a default value"],
-  [/\btry\?\s/g, "error discarded with try?"],
+  [/\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}/g, "error caught and ignored"],
+  [/\.catch\(\s*(?:\(\s*\w*\s*\)|\w+)\s*=>\s*\{\s*\}\s*\)|\.catch\(\s*noop\s*\)/g, "promise rejection ignored"],
+  [/\bexcept(?:\s+[\w.,() ]+?(?:\s+as\s+\w+)?)?\s*:\s*\n?\s*(?:pass|\.\.\.)\s*$/gm, "exception caught and ignored"],
   [/\bif\s+err\s*!=\s*nil\s*\{\s*\}/g, "error checked and ignored"],
-  [/\bcatch\s*\{\s*\}/g, "error caught and ignored"],
 ];
 
 const errorSwallowed: Rule = {

@@ -1,0 +1,31 @@
+# honestdiff
+
+> honestdiff is an open-source CLI (npm package `honestdiff`, Node.js 20+) that checks a git diff or pull request for changes that weaken safety checks: deleted tests, skipped or focused tests, removed or weakened assertions, swallowed errors, `@ts-ignore` / `as any` / disabled lint rules, and edits to CI or test configuration. It is built for reviewing code written by AI coding agents (Claude Code, Cursor, GitHub Copilot, OpenAI Codex) and works on any diff. It uses fixed rules, not an LLM, runs locally, sends no data anywhere, and exits with code 1 when it finds an error-level problem.
+
+## Run it
+
+- `npx honestdiff check`: current branch plus uncommitted and untracked files, against the base branch (config `base`, then origin/HEAD, main, master)
+- `npx honestdiff check --base origin/main --head HEAD`: committed work only, for CI
+- `npx honestdiff check --format agent`: short output for a coding agent to act on
+- `--format text|md|json|agent`, `--scope <glob>` (repeatable), `--fail-on error|warning|never`
+- Exit codes: 0 pass, 1 findings at or above `--fail-on`, 2 setup error
+
+## Rules
+
+- `test-deleted` (error): a test file was deleted
+- `test-skipped` (error): `.skip`, `.todo`, `xit`, `.only`, `fit`, `@pytest.mark.skip`, `@Disabled`, `t.Skip`, `#[ignore]`, `XCTSkip`
+- `assertions-removed` (error): a test file lost more assertions than it gained
+- `assertions-weakened` (warning): `toEqual(...)` replaced by `toBeDefined()` and similar
+- `checks-suppressed` (warning): `@ts-ignore`, `as any`, `eslint-disable`, `# type: ignore`, `# noqa`, `nolint` without a stated reason
+- `error-swallowed` (warning): empty `catch {}`, `.catch(() => {})`, `except: pass` with no explaining comment
+- `guard-config-changed` (warning): CI workflows, lint/type/test config, `test` scripts in package.json
+- `out-of-scope` (warning): files outside the configured scope
+
+## Configure
+
+`honestdiff.config.json` at the repo root: `{ "base": "main", "scope": [], "ignore": [], "rules": { "<rule>": "error|warning|off" }, "failOn": "error" }`
+
+## Docs
+
+- [README](README.md): full usage, CI setup, agent instructions, FAQ
+- [Rules source](src/rules.ts)
