@@ -1,8 +1,16 @@
 {
   "name": "honestdiff",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Catch what AI coding agents hide in a pull request: deleted or skipped tests, removed assertions, swallowed errors, @ts-ignore and disabled checks. Deterministic CLI for Claude Code, Cursor, Copilot and Codex diffs.",
   "author": "Serhat Demirel",
+  "homepage": "https://github.com/serhatdemirel/honestdiff#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/serhatdemirel/honestdiff.git"
+  },
+  "bugs": {
+    "url": "https://github.com/serhatdemirel/honestdiff/issues"
+  },
   "type": "module",
   "bin": {
     "honestdiff": "dist/cli.js"

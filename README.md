@@ -3,7 +3,8 @@
 **Catch what AI coding agents hide in a diff.** A fast, deterministic CLI that checks pull requests written by Claude Code, Cursor, Copilot, Codex and other coding agents for deleted tests, skipped tests, removed assertions, silenced errors and disabled type checks.
 
 [![npm](https://img.shields.io/npm/v/honestdiff.svg)](https://www.npmjs.com/package/honestdiff)
-[![license](https://img.shields.io/npm/l/honestdiff.svg)](LICENSE)
+[![license](https://img.shields.io/npm/l/honestdiff.svg)](https://github.com/serhatdemirel/honestdiff/blob/main/LICENSE)
+[![GitHub stars](https://img.shields.io/github/stars/serhatdemirel/honestdiff?style=social)](https://github.com/serhatdemirel/honestdiff)
 ![node](https://img.shields.io/node/v/honestdiff.svg)
 
 ```sh
@@ -275,15 +276,15 @@ No. It runs locally and makes no network requests.
 ## Contributing
 
 ```sh
-git clone <repo-url> && cd honestdiff
+git clone https://github.com/serhatdemirel/honestdiff.git && cd honestdiff
 npm install
 npm test
 npm run build
 node dist/cli.js check
 ```
 
-Rules live in [`src/rules.ts`](src/rules.ts). Each rule is a small function over the parsed diff. New rules need a test that shows a true positive and a deliberate case that must stay quiet.
+Rules live in [`src/rules.ts`](https://github.com/serhatdemirel/honestdiff/blob/main/src/rules.ts). Each rule is a small function over the parsed diff. New rules need a test that shows a true positive and a deliberate case that must stay quiet.
 
 ## License
 
-[Apache-2.0](LICENSE)
+[Apache-2.0](https://github.com/serhatdemirel/honestdiff/blob/main/LICENSE)

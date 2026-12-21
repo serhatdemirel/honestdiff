@@ -27,5 +27,6 @@
 
 ## Docs
 
-- [README](README.md): full usage, CI setup, agent instructions, FAQ
-- [Rules source](src/rules.ts)
+- [README](https://github.com/serhatdemirel/honestdiff#readme): full usage, CI setup, agent instructions, FAQ
+- [Rules source](https://github.com/serhatdemirel/honestdiff/blob/main/src/rules.ts)
+- [npm package](https://www.npmjs.com/package/honestdiff)
