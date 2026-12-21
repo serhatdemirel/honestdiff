@@ -1,0 +1,47 @@
+{
+  "name": "honestdiff",
+  "version": "0.1.0",
+  "description": "Catch what AI coding agents hide in a diff: deleted or skipped tests, weakened assertions, silenced errors, type escapes and out-of-scope changes.",
+  "type": "module",
+  "bin": {
+    "honestdiff": "dist/cli.js"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run",
+    "prepublishOnly": "npm run typecheck && npm test && npm run build"
+  },
+  "keywords": [
+    "ai",
+    "ai-agents",
+    "code-review",
+    "pull-requests",
+    "diff",
+    "claude",
+    "developer-tools"
+  ],
+  "license": "Apache-2.0",
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}
