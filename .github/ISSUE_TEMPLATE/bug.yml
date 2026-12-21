@@ -1,0 +1,28 @@
+name: Bug
+description: honestdiff crashed, exited with the wrong code, or printed something wrong
+labels: ["bug"]
+body:
+  - type: textarea
+    id: command
+    attributes:
+      label: Command and output
+      description: The command you ran and what it printed
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: honestdiff version
+      placeholder: "0.1.1"
+  - type: input
+    id: env
+    attributes:
+      label: OS, Node.js and git versions
+      placeholder: "Ubuntu 24.04, Node 22.11, git 2.47"

@@ -1,0 +1,21 @@
+name: Feature or new rule
+description: Suggest a new rule, output format or integration
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What should honestdiff catch or do?
+      description: Describe the change an agent makes that should be reported, or the workflow you want to support.
+    validations:
+      required: true
+  - type: textarea
+    id: example
+    attributes:
+      label: Example diff
+      render: diff
+  - type: textarea
+    id: quiet
+    attributes:
+      label: When should it stay quiet?
+      description: A similar change that is fine and must not be reported.
