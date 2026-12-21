@@ -22,7 +22,7 @@ inputs:
     description: Extra arguments for `honestdiff check`, for example `--scope "src/**"`.
     default: ""
   comment:
-    description: Post the report as a pull request comment, updated on every push. Needs `pull-requests: write`.
+    description: "Post the report as a pull request comment, updated on every push. Needs `pull-requests: write`."
     default: "true"
   comment-when-clean:
     description: Also comment when there are no findings. When false, an earlier comment is updated to say the findings are gone.
