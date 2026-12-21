@@ -21,6 +21,17 @@
 - `guard-config-changed` (warning): CI workflows, lint/type/test config, `test` scripts in package.json
 - `out-of-scope` (warning): files outside the configured scope
 
+## Optional intent check
+
+- `npx honestdiff check --intent --task "..." --description-file pr.md` also asks Claude (Opus 5.5 by default) whether the diff matches the task and the pull request description
+- Rules: `intent-claim-unsupported`, `intent-task-incomplete`, `intent-unrequested-change` (warnings by default)
+- Sends the diff to the Anthropic API; needs ANTHROPIC_API_KEY or `ant auth login`. Off by default.
+
+## GitHub Action and Claude Code
+
+- GitHub Action: `uses: serhatdemirel/honestdiff@v0` (comments on the pull request, annotates lines, fails on errors)
+- Claude Code: `npx honestdiff init` installs a skill; or `/plugin marketplace add serhatdemirel/honestdiff` then `/plugin install honestdiff@honestdiff`
+
 ## Configure
 
 `honestdiff.config.json` at the repo root: `{ "base": "main", "scope": [], "ignore": [], "rules": { "<rule>": "error|warning|off" }, "failOn": "error" }`

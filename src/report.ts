@@ -1,5 +1,6 @@
 import type { Result } from "./engine.js";
 import type { DiffTarget } from "./git.js";
+import { INTENT_RULES } from "./intent.js";
 import { RULES } from "./rules.js";
 import type { Finding } from "./types.js";
 
@@ -17,6 +18,7 @@ function headline(r: Result, t: DiffTarget): string {
 function text(r: Result, t: DiffTarget, color: boolean): string {
   const c = (code: number, s: string) => (color ? `\x1b[${code}m${s}\x1b[0m` : s);
   const lines = [headline(r, t)];
+  if (r.intent) lines.push(`  intent (${r.intent.model}): ${r.intent.summary}`);
   for (const f of r.findings) {
     const tag = f.severity === "error" ? c(31, "error  ") : c(33, "warning");
     lines.push(`  ${tag} ${c(1, where(f))}  ${f.message}  ${c(2, f.rule)}`);
@@ -28,6 +30,7 @@ function text(r: Result, t: DiffTarget, color: boolean): string {
 /** Compact output meant for a coding agent to read and act on. */
 function agent(r: Result, t: DiffTarget): string {
   const lines = [headline(r, t)];
+  if (r.intent) lines.push(`intent: ${r.intent.summary}`);
   for (const f of r.findings) lines.push(`${f.severity} ${f.rule} ${where(f)} ${f.message}`);
   if (r.findings.length) {
     lines.push(
@@ -43,6 +46,7 @@ const mdEscape = (s: string) => s.replace(/\|/g, "\\|").replace(/`/g, "'");
 function md(r: Result, t: DiffTarget): string {
   const icon = r.failed ? "❌" : r.findings.length ? "⚠️" : "✅";
   const out = [`### ${icon} ${headline(r, t)}`, ""];
+  if (r.intent) out.push(`**Intent check** (${r.intent.model}): ${r.intent.summary}`, "");
   if (!r.findings.length) {
     out.push("No deleted or skipped tests, removed assertions, silenced errors or disabled checks found.");
     return out.join("\n");
@@ -54,7 +58,7 @@ function md(r: Result, t: DiffTarget): string {
   }
   const used = new Set(r.findings.map((f) => f.rule));
   out.push("", "<details><summary>Rules</summary>", "");
-  for (const rule of RULES.filter((x) => used.has(x.id))) out.push(`- \`${rule.id}\`: ${rule.description}`);
+  for (const rule of [...RULES, ...INTENT_RULES].filter((x) => used.has(x.id))) out.push(`- \`${rule.id}\`: ${rule.description}`);
   out.push("", "</details>");
   return out.join("\n");
 }

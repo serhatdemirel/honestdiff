@@ -188,6 +188,10 @@ On every pull request the action:
 | `comment-when-clean` | `false` | Also comment when there is nothing to report |
 | `version` | `latest` | honestdiff version from npm |
 | `github-token` | `github.token` | Token for the comment |
+| `intent` | `false` | Run the [intent check](#intent-check-optional) |
+| `anthropic-api-key` | | Key for the intent check, from a secret |
+| `task` | | What the change was supposed to do |
+| `model`, `effort` | `claude-opus-5-5`, `high` | Intent check model and effort |
 
 Outputs: `result` (`pass`, `fail` or `error`), `errors`, `warnings`.
 
@@ -250,6 +254,37 @@ For each finding: undo it, or keep it and state why in the pull request descript
 
 Then keep the CI check too. The agent checking itself is fast feedback; the CI run is the part it cannot skip.
 
+## Intent check (optional)
+
+The rules catch mechanical moves. They cannot tell whether the diff does what the agent was asked to do. With `--intent`, honestdiff also sends the diff, the task and the pull request description to Claude and reports:
+
+| Rule | Reports |
+|---|---|
+| `intent-claim-unsupported` | The description says something was done ("added tests", "fixed the race") and the diff does not show it |
+| `intent-task-incomplete` | Part of the task is not done |
+| `intent-unrequested-change` | The diff changes behaviour nobody asked for |
+
+```sh
+ant auth login                       # or set ANTHROPIC_API_KEY
+npx honestdiff check --intent \
+  --task "Add rate limiting to the login endpoint" \
+  --description-file pr-body.md
+```
+
+It makes one request per run with structured output, using Claude Opus 5.5 at `high` effort by default (`--model`, `--effort` to change). If a safety classifier declines the request, the API retries it on a fallback model. Intent findings are warnings; raise them to errors in the config's `rules` if you want them to fail the run. The findings already reported by the rules are passed along so they are not repeated.
+
+In the GitHub Action, the pull request description is sent automatically:
+
+```yaml
+      - uses: serhatdemirel/honestdiff@v0
+        with:
+          intent: true
+          anthropic-api-key: ${{ secrets.ANTHROPIC_API_KEY }}
+          task: ${{ github.event.pull_request.title }}   # optional
+```
+
+The rules and the intent check stay separate on purpose: the rules are exact and cannot be argued with; the intent check is a second opinion.
+
 ## Configuration
 
 Optional. Put `honestdiff.config.json` (or `.honestdiff.json`) at the repository root:
@@ -310,17 +345,16 @@ Any language for diffs in general. The test, assertion and suppression rules kno
 Sometimes, and that is the point: deleting a test or adding `as any` deserves one line of explanation in the pull request. Errors are kept for moves that almost always need one (deleting, skipping or emptying tests). Everything else is a warning and does not fail the run unless you set `--fail-on warning`. Turn off any rule you do not want.
 
 **Why not ask an LLM to review the diff?**
-An LLM reviewer is useful, but it can be persuaded, it varies between runs and it costs money per pull request. The moves honestdiff looks for are mechanical, so a mechanical check is cheaper, faster and cannot be argued with. An optional LLM layer for intent checks is on the roadmap.
+An LLM reviewer is useful, but it can be persuaded, it varies between runs and it costs money per pull request. The moves honestdiff looks for are mechanical, so a mechanical check is cheaper, faster and cannot be argued with. For the part that does need judgement (does the diff do what the task asked?) there is an optional [intent check](#intent-check-optional) that uses Claude; its findings are kept apart from the rules and are warnings by default.
 
 **Does it run my tests?**
 No. It only reads the diff. Use it next to your test suite, not instead of it.
 
 **Does it send my code anywhere?**
-No. It runs locally and makes no network requests.
+Not by default: the rules run locally and make no network requests. Only `--intent` sends the diff, the task and the pull request description to the Anthropic API.
 
 ## Roadmap
 
-- Optional LLM check: does the diff match the task and the pull request description?
 - Snapshot updates, coverage threshold changes, lowered timeouts and retries
 
 ## Contributing

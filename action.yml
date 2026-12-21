@@ -30,6 +30,21 @@ inputs:
   github-token:
     description: Token used to post the comment.
     default: ${{ github.token }}
+  intent:
+    description: Also ask Claude whether the diff matches the task and the pull request description. Needs anthropic-api-key.
+    default: "false"
+  anthropic-api-key:
+    description: Anthropic API key for the intent check. Pass it from a secret.
+    default: ""
+  task:
+    description: What the change was supposed to do. The pull request description is always sent.
+    default: ""
+  model:
+    description: Claude model for the intent check.
+    default: claude-opus-5-5
+  effort:
+    description: Effort for the intent check (low, medium, high, xhigh, max).
+    default: high
 
 outputs:
   result:
@@ -56,6 +71,12 @@ runs:
         HD_ARGS: ${{ inputs.args }}
         HD_PR_BASE: ${{ github.base_ref }}
         HD_ACTION_PATH: ${{ github.action_path }}
+        HD_INTENT: ${{ inputs.intent }}
+        HD_TASK: ${{ inputs.task }}
+        HD_MODEL: ${{ inputs.model }}
+        HD_EFFORT: ${{ inputs.effort }}
+        HD_PR_BODY: ${{ github.event.pull_request.body }}
+        ANTHROPIC_API_KEY: ${{ inputs.anthropic-api-key }}
       run: |
         set -uo pipefail
         if [ "$HD_VERSION" = "local" ]; then
@@ -63,6 +84,9 @@ runs:
         else
           HD=(npx --yes "honestdiff@$HD_VERSION")
         fi
+
+        out="$RUNNER_TEMP/honestdiff"
+        mkdir -p "$out"
 
         base="$HD_BASE"
         if [ -z "$base" ] && [ -n "$HD_PR_BASE" ]; then base="origin/$HD_PR_BASE"; fi
@@ -74,17 +98,30 @@ runs:
         base_args=()
         if [ -n "$base" ]; then base_args=(--base "$base"); fi
 
-        out="$RUNNER_TEMP/honestdiff"
-        mkdir -p "$out"
         # split the args input like a shell would, keeping quoted globs together
         eval "extra=($HD_ARGS)"
+
+        if [ "$HD_INTENT" = "true" ]; then
+          if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+            echo "::error title=honestdiff::intent: true needs the anthropic-api-key input"
+            echo "result=error" >> "$GITHUB_OUTPUT"
+            exit 2
+          fi
+          printf '%s' "${HD_PR_BODY:-}" > "$out/description.md"
+          extra+=(--intent --model "$HD_MODEL" --effort "$HD_EFFORT" --description-file "$out/description.md")
+          if [ -n "$HD_TASK" ]; then
+            printf '%s' "$HD_TASK" > "$out/task.md"
+            extra+=(--task-file "$out/task.md")
+          fi
+        fi
         "${HD[@]}" check "${base_args[@]}" --head "$HD_HEAD" --fail-on never --format json "${extra[@]}" > "$out/report.json"
         code=$?
         if [ $code -ne 0 ]; then
           echo "result=error" >> "$GITHUB_OUTPUT"
           exit $code
         fi
-        "${HD[@]}" check "${base_args[@]}" --head "$HD_HEAD" --fail-on never --format md "${extra[@]}" > "$out/report.md"
+        # Render Markdown from the same run, so the intent check calls the API once.
+        "${HD[@]}" render "$out/report.json" --format md > "$out/report.md"
 
         errors=$(node -e 'console.log(require(process.argv[1]).errors)' "$out/report.json")
         warnings=$(node -e 'console.log(require(process.argv[1]).warnings)' "$out/report.json")
