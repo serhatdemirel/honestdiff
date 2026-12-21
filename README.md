@@ -148,11 +148,17 @@ const data = try? Data(contentsOf: url)   // Swift
 
 ## Use it in CI
 
-GitHub Actions, failing the pull request on errors and posting nothing else:
+### GitHub Action
+
+Add `.github/workflows/honestdiff.yml`:
 
 ```yaml
 name: honestdiff
 on: pull_request
+
+permissions:
+  contents: read
+  pull-requests: write   # to comment on the pull request
 
 jobs:
   honestdiff:
@@ -160,16 +166,41 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0          # honestdiff needs the base branch history
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - run: npx honestdiff check --base origin/${{ github.base_ref }} --head HEAD
+          fetch-depth: 0   # honestdiff needs the base branch history
+      - uses: serhatdemirel/honestdiff@v0
 ```
 
-To add the report to the job summary, run it with `--format md >> "$GITHUB_STEP_SUMMARY"`.
+On every pull request the action:
 
-GitLab CI, Bitbucket, CircleCI and others work the same way: fetch enough history to reach the base branch and run `npx honestdiff check --base <base> --head HEAD`.
+- posts the report as a comment, and updates that same comment on every push instead of adding new ones
+- marks each finding on the changed line in the **Files changed** tab
+- writes the report to the job summary
+- fails the check when there are errors, so branch protection can block the merge
+
+| Input | Default | |
+|---|---|---|
+| `fail-on` | `error` | `error`, `warning` or `never` |
+| `args` | | Extra arguments, for example `--scope "src/**"` |
+| `base` | pull request base | Base ref |
+| `head` | `HEAD` | Head ref |
+| `comment` | `true` | Comment on the pull request |
+| `comment-when-clean` | `false` | Also comment when there is nothing to report |
+| `version` | `latest` | honestdiff version from npm |
+| `github-token` | `github.token` | Token for the comment |
+
+Outputs: `result` (`pass`, `fail` or `error`), `errors`, `warnings`.
+
+Pull requests from forks get a read-only token, so they get the annotations and the job summary but no comment.
+
+### Other CI
+
+GitLab CI, Bitbucket, CircleCI and others: fetch enough history to reach the base branch and run
+
+```sh
+npx honestdiff check --base origin/main --head HEAD --format md
+```
+
+Exit code `1` fails the job.
 
 ## Use it with coding agents
 
@@ -268,7 +299,6 @@ No. It runs locally and makes no network requests.
 
 ## Roadmap
 
-- GitHub Action with a pull request comment
 - Claude Code skill and plugin
 - Optional LLM check: does the diff match the task and the pull request description?
 - Snapshot updates, coverage threshold changes, lowered timeouts and retries

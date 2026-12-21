@@ -1,0 +1,153 @@
+name: honestdiff
+description: Catch deleted or skipped tests, removed assertions, swallowed errors and disabled checks in pull requests written by AI coding agents.
+author: Serhat Demirel
+branding:
+  icon: eye
+  color: orange
+
+inputs:
+  version:
+    description: honestdiff version from npm, or "local" to run dist/cli.js from the action's own checkout.
+    default: latest
+  base:
+    description: Base ref. Default is the pull request base branch.
+    default: ""
+  head:
+    description: Head ref.
+    default: HEAD
+  fail-on:
+    description: error, warning or never.
+    default: error
+  args:
+    description: Extra arguments for `honestdiff check`, for example `--scope "src/**"`.
+    default: ""
+  comment:
+    description: Post the report as a pull request comment, updated on every push. Needs `pull-requests: write`.
+    default: "true"
+  comment-when-clean:
+    description: Also comment when there are no findings. When false, an earlier comment is updated to say the findings are gone.
+    default: "false"
+  github-token:
+    description: Token used to post the comment.
+    default: ${{ github.token }}
+
+outputs:
+  result:
+    description: pass, fail or error.
+    value: ${{ steps.run.outputs.result }}
+  errors:
+    description: Number of error findings.
+    value: ${{ steps.run.outputs.errors }}
+  warnings:
+    description: Number of warning findings.
+    value: ${{ steps.run.outputs.warnings }}
+
+runs:
+  using: composite
+  steps:
+    - name: Run honestdiff
+      id: run
+      shell: bash
+      env:
+        HD_VERSION: ${{ inputs.version }}
+        HD_BASE: ${{ inputs.base }}
+        HD_HEAD: ${{ inputs.head }}
+        HD_FAIL_ON: ${{ inputs.fail-on }}
+        HD_ARGS: ${{ inputs.args }}
+        HD_PR_BASE: ${{ github.base_ref }}
+        HD_ACTION_PATH: ${{ github.action_path }}
+      run: |
+        set -uo pipefail
+        if [ "$HD_VERSION" = "local" ]; then
+          HD=(node "$HD_ACTION_PATH/dist/cli.js")
+        else
+          HD=(npx --yes "honestdiff@$HD_VERSION")
+        fi
+
+        base="$HD_BASE"
+        if [ -z "$base" ] && [ -n "$HD_PR_BASE" ]; then base="origin/$HD_PR_BASE"; fi
+        if [ -n "$base" ] && ! git rev-parse --verify --quiet "$base^{commit}" >/dev/null; then
+          echo "::error title=honestdiff::Base \"$base\" is not in the checkout. Use actions/checkout with fetch-depth: 0."
+          echo "result=error" >> "$GITHUB_OUTPUT"
+          exit 2
+        fi
+        base_args=()
+        if [ -n "$base" ]; then base_args=(--base "$base"); fi
+
+        out="$RUNNER_TEMP/honestdiff"
+        mkdir -p "$out"
+        # split the args input like a shell would, keeping quoted globs together
+        eval "extra=($HD_ARGS)"
+        "${HD[@]}" check "${base_args[@]}" --head "$HD_HEAD" --fail-on never --format json "${extra[@]}" > "$out/report.json"
+        code=$?
+        if [ $code -ne 0 ]; then
+          echo "result=error" >> "$GITHUB_OUTPUT"
+          exit $code
+        fi
+        "${HD[@]}" check "${base_args[@]}" --head "$HD_HEAD" --fail-on never --format md "${extra[@]}" > "$out/report.md"
+
+        errors=$(node -e 'console.log(require(process.argv[1]).errors)' "$out/report.json")
+        warnings=$(node -e 'console.log(require(process.argv[1]).warnings)' "$out/report.json")
+        case "$HD_FAIL_ON" in
+          error) failed=$([ "$errors" -gt 0 ] && echo 1 || echo 0) ;;
+          warning) failed=$([ $((errors + warnings)) -gt 0 ] && echo 1 || echo 0) ;;
+          never) failed=0 ;;
+          *) echo "::error title=honestdiff::fail-on must be error, warning or never"; exit 2 ;;
+        esac
+
+        cat "$out/report.md" >> "$GITHUB_STEP_SUMMARY"
+        node -e '
+          const r = require(process.argv[1]);
+          for (const f of r.findings) {
+            const kind = f.severity === "error" ? "error" : "warning";
+            const loc = f.line ? `file=${f.file},line=${f.line}` : `file=${f.file}`;
+            console.log(`::${kind} ${loc},title=honestdiff ${f.rule}::${f.message}`);
+          }' "$out/report.json"
+
+        {
+          echo "errors=$errors"
+          echo "warnings=$warnings"
+          echo "result=$([ "$failed" = 1 ] && echo fail || echo pass)"
+          echo "failed=$failed"
+        } >> "$GITHUB_OUTPUT"
+
+    - name: Comment on the pull request
+      # Pull requests from forks get a read-only token, so they get the job summary and annotations only.
+      if: >-
+        inputs.comment == 'true' && github.event.pull_request.number &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        steps.run.outputs.result != 'error'
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        ERRORS: ${{ steps.run.outputs.errors }}
+        WARNINGS: ${{ steps.run.outputs.warnings }}
+        WHEN_CLEAN: ${{ inputs.comment-when-clean }}
+      run: |
+        set -euo pipefail
+        marker="<!-- honestdiff-report -->"
+        body_file="$RUNNER_TEMP/honestdiff/comment.md"
+        { echo "$marker"; cat "$RUNNER_TEMP/honestdiff/report.md"; } > "$body_file"
+
+        existing=$(gh api "repos/$REPO/issues/$PR/comments" --paginate \
+          --jq ".[] | select(.user.type == \"Bot\" and (.body | contains(\"$marker\"))) | .id" | head -n1 || true)
+        clean=$([ "$ERRORS" = 0 ] && [ "$WARNINGS" = 0 ] && echo 1 || echo 0)
+
+        if [ -n "$existing" ]; then
+          gh api -X PATCH "repos/$REPO/issues/comments/$existing" -F "body=@$body_file" > /dev/null
+          echo "Updated comment $existing"
+        elif [ "$clean" = 0 ] || [ "$WHEN_CLEAN" = "true" ]; then
+          gh api -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$body_file" > /dev/null
+          echo "Posted a new comment"
+        else
+          echo "No findings, no comment"
+        fi
+
+    - name: Fail on findings
+      if: steps.run.outputs.failed == '1'
+      shell: bash
+      run: |
+        echo "::error title=honestdiff::${{ steps.run.outputs.errors }} errors, ${{ steps.run.outputs.warnings }} warnings (fail-on: ${{ inputs.fail-on }})"
+        exit 1
