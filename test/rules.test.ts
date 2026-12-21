@@ -163,6 +163,9 @@ describe("code rules", () => {
       "// @ts-expect-error upstream types miss the `signal` option",
       "if (scope === 'all|any-price') go();",
       "const label = \"any\";",
+      "const RE = /eslint-disable\\S*|@ts-ignore/;",
+      "log('add // @ts-ignore to silence it');",
+      "const x = 1; // the value can be any number",
     ]);
     expect(rules([f])).toEqual([]);
     expect(rules([modified("src/a.ts", [], ["// eslint-disable-next-line react-hooks/exhaustive-deps"])])).toEqual([

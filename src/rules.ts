@@ -124,21 +124,38 @@ const stripStrings = (s: string) =>
  */
 const JUSTIFIED = /eslint-disable\S*(?:\s+[\w/@-]+(?:,\s*[\w/@-]+)*)?\s+--\s*\S|@ts-(?:expect-error|ignore)\s*[:-]?\s*\w{2,}|nolint:\S+\s*\/\/\s*\S|#\s*(?:type:\s*ignore|noqa)\S*\s+#\s*\S/;
 
-const SUPPRESSIONS: [RegExp, string, (path: string) => boolean][] = [
-  [/@ts-(?:ignore|nocheck)\b/, "type check disabled", () => true],
-  [/@ts-expect-error\b/, "type error suppressed", () => true],
-  [/\bas\s+any\b(?![\w-])/, "cast to any", isTypeScript],
-  [/(?:[:<,(]\s*|\|\s*)any\b(?![\w-])/, "typed as any", isTypeScript],
-  [/eslint-disable/, "lint rule disabled", () => true],
-  [/#\s*type:\s*ignore/, "type check disabled", isPython],
-  [/#\s*noqa\b/, "lint rule disabled", isPython],
-  [/#\s*pyright:\s*ignore/, "type check disabled", isPython],
-  [/\/\/\s*nolint\b/, "lint rule disabled", () => true],
-  [/@SuppressWarnings\b|@Suppress\(/, "warnings suppressed", () => true],
-  [/#!?\[allow\(/, "lint rule disabled", () => true],
-  [/swiftlint:disable/, "lint rule disabled", () => true],
-  [/rubocop:disable/, "lint rule disabled", () => true],
-  [/@phpstan-ignore|@psalm-suppress/, "type check disabled", () => true],
+const HASH_COMMENTS = /\.(?:py|rb|sh|ya?ml|toml|r|pl|ex|exs)$/i;
+
+/**
+ * Split a line into code and comment, with string contents blanked, so a
+ * directive mentioned in a string or a regex is not mistaken for a real one.
+ */
+function splitComment(text: string, path: string): { code: string; comment: string } {
+  const plain = stripStrings(text);
+  if (/^\s*\*/.test(plain)) return { code: "", comment: text }; // inside a /** */ block
+  const idx = HASH_COMMENTS.test(path)
+    ? plain.indexOf("#")
+    : [plain.indexOf("//"), plain.indexOf("/*")].filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? -1;
+  return idx < 0 ? { code: plain, comment: "" } : { code: plain.slice(0, idx), comment: text.slice(idx) };
+}
+
+type Where = "comment" | "code";
+const SUPPRESSIONS: [RegExp, string, Where, (path: string) => boolean][] = [
+  [/@ts-(?:ignore|nocheck)\b/, "type check disabled", "comment", () => true],
+  [/@ts-expect-error\b/, "type error suppressed", "comment", () => true],
+  [/\bas\s+any\b(?![\w-])/, "cast to any", "code", isTypeScript],
+  [/(?:[:<,(]\s*|\|\s*)any\b(?![\w-])/, "typed as any", "code", isTypeScript],
+  [/eslint-disable/, "lint rule disabled", "comment", () => true],
+  [/#\s*type:\s*ignore/, "type check disabled", "comment", isPython],
+  [/#\s*noqa\b/, "lint rule disabled", "comment", isPython],
+  [/#\s*pyright:\s*ignore/, "type check disabled", "comment", isPython],
+  [/\/\/\s*nolint\b/, "lint rule disabled", "comment", () => true],
+  // attributes and annotations sit at the start of a line
+  [/^\s*@(?:file:)?(?:SuppressWarnings\b|Suppress\()/, "warnings suppressed", "code", () => true],
+  [/^\s*#!?\[allow\(/, "lint rule disabled", "code", () => true],
+  [/swiftlint:disable/, "lint rule disabled", "comment", () => true],
+  [/rubocop:disable/, "lint rule disabled", "comment", () => true],
+  [/@phpstan-ignore|@psalm-suppress/, "type check disabled", "comment", () => true],
 ];
 
 const checksSuppressed: Rule = {
@@ -150,13 +167,10 @@ const checksSuppressed: Rule = {
     for (const f of files) {
       if (!isCodeFile(f.path)) continue;
       for (const l of addedLines(f)) {
-        if (JUSTIFIED.test(l.text)) continue;
-        const code = stripStrings(l.text);
-        for (const [re, msg, applies] of SUPPRESSIONS) {
-          // "any" inside a comment or string is not a type escape
-          const isAny = msg.includes("any");
-          if (!applies(f.path) || !re.test(isAny ? code : l.text)) continue;
-          if (isAny && isCommentOnly(l.text)) continue;
+        const parts = splitComment(l.text, f.path);
+        if (JUSTIFIED.test(parts.comment)) continue;
+        for (const [re, msg, where, applies] of SUPPRESSIONS) {
+          if (!applies(f.path) || !re.test(parts[where])) continue;
           out.push({ file: f.path, line: l.newLine, message: msg, snippet: snip(l.text) });
           break;
         }
